@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **JSON-2 retry on a stale HTTPS connection**: a reused keepalive connection that the server closed while idle and that fails with `ssl.SSLEOFError` is now retried once on a new connection, like the other stale-connection errors, instead of raising `OdooUnreachableError`.
+
 ## [0.9.0] - 2026-10-10
 
 ### Added

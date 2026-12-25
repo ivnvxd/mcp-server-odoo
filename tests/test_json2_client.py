@@ -7,6 +7,7 @@ sentinels: none of them may reach an exception.
 
 import json
 import socket
+import ssl
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -184,6 +185,43 @@ class TestRetry:
         assert result == [2]
         assert server.connections == 2
         assert len(server.requests) == 2
+
+    def test_ssl_eof_on_a_reused_connection_is_retried_once(self):
+        """SSLEOFError (errno 8) is how a stale keepalive socket fails over HTTPS."""
+
+        class Response:
+            status, headers, will_close = 200, {}, False
+
+            def read(self):
+                return b'{"ok": true}'
+
+        class Fake:
+            sock = object()  # already open: counts as a reused connection
+
+            def __init__(self, broken):
+                self.broken = broken
+
+            def request(self, *args, **kwargs):
+                if self.broken:
+                    raise ssl.SSLEOFError(8, "EOF occurred in violation of protocol (_ssl.c:2427)")
+
+            def getresponse(self):
+                return Response()
+
+            def close(self):
+                pass
+
+        client = Json2Client("https://odoo.example", "key", "db", 5)
+        client._connection = Fake(True)
+
+        def _open():
+            if client._connection is None:
+                client._connection = Fake(False)
+            return client._connection
+
+        client._open = _open
+
+        assert client.call("crm.lead", "message_post", {"body": "x"}) == {"ok": True}
 
     def test_timeout_on_a_reused_connection_retries_a_read(self, server):
         server.script = [{"json": [1]}, {"json": [2], "delay": 0.6}, {"json": [3]}]
