@@ -43,6 +43,8 @@ _STALE_CONNECTION_ERRORS = (
     ConnectionResetError,
     ConnectionAbortedError,
     BrokenPipeError,
+    # a send on a reused HTTPS socket the peer closed (OSError with errno 8)
+    ssl.SSLEOFError,
 )
 # macOS can report a send on a socket the peer closed as EPROTOTYPE
 _STALE_CONNECTION_ERRNOS = frozenset(
