@@ -53,7 +53,7 @@ from .error_handling import (
 )
 from .error_sanitizer import ErrorSanitizer
 from .field_security import is_sensitive_field_name, strip_sensitive_fields, withheld_note
-from .file_types import inline_image_type, is_inline_image_type, is_text_mimetype
+from .file_types import inline_image_type, is_inline_image_type, is_text_mimetype, text_charset
 from .formatters import MAX_RELATED_ITEMS
 from .json_values import scrub_json_fields
 from .logging_config import get_logger, perf_logger
@@ -3928,6 +3928,11 @@ class OdooToolHandler:
                     )
                 if image_type:
                     why = _IMAGE_TOO_LARGE
+                elif is_text_mimetype(mimetype):
+                    why = (
+                        f"The file could not be decoded as {text_charset(mimetype)}. "
+                        "Use download_url to get the original bytes."
+                    )
                 elif is_inline_image_type(mimetype):
                     why = (
                         f"The file is declared {mimetype}, but its content is not a PNG, JPEG, "

@@ -1160,10 +1160,11 @@ class TestParseAndValidateId:
 class TestTextOrBlob:
     """_text_or_blob honors the declared charset and falls back to blob."""
 
-    def test_utf8_default_returns_str(self):
-        content, mimetype = OdooResourceHandler._text_or_blob("héllo".encode("utf-8"), "text/plain")
+    @pytest.mark.parametrize("declared", ["text/plain", 'text/plain; charset=""'])
+    def test_utf8_default_returns_str(self, declared):
+        content, mimetype = OdooResourceHandler._text_or_blob("héllo".encode("utf-8"), declared)
         assert content == "héllo"
-        assert mimetype == "text/plain"
+        assert mimetype == declared
 
     def test_declared_charset_decoded(self):
         raw = "héllo, wörld".encode("iso-8859-1")

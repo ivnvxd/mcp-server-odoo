@@ -272,6 +272,35 @@ class TestReadAttachment:
         assert "hello" in result.content[0].text
         handler.app.read_resource.assert_awaited_once_with("odoo://attachment/9")
 
+    @pytest.mark.parametrize(
+        ("mimetype", "charset"),
+        [
+            ("text/csv", "UTF-8"),
+            ('text/csv; Charset="ascii"', "ascii"),
+            ("text/csv; charset=not-a-codec", "not-a-codec"),
+            ('text/csv; charset=""', "UTF-8"),
+        ],
+    )
+    async def test_undecodable_text_explains_the_download(
+        self, handler, connection, mimetype, charset
+    ):
+        from mcp_server_odoo.resources import OdooResourceHandler
+
+        raw = "café".encode("latin-1")
+        content, mime = OdooResourceHandler._text_or_blob(raw, mimetype)
+        assert content == raw
+        meta = {"name": "a.csv", "mimetype": mimetype, "file_size": len(raw), "type": "binary"}
+        self._serve(handler, connection, meta, content, mime)
+
+        result = await handler._handle_read_attachment_tool(None, 9)
+
+        data = result.structured_content
+        assert data["kind"] == "link"
+        assert data["download_url"].endswith("/web/content/9?download=true")
+        assert data["size"] == len(raw)
+        assert f"could not be decoded as {charset}" in data["note"]
+        assert data["note"] in result.content[0].text
+
     async def test_long_text_is_cut(self, handler, connection):
         from mcp_server_odoo.tools import READ_TEXT_MAX_CHARS
 

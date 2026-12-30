@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `read_attachment` now reports the attempted character encoding when text cannot be decoded and links to the original file (#168).
+
 ## [0.9.0] - 2026-10-10
 
 ### Added
