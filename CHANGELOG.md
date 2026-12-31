@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The keepalive test proxy now waits out the simulated request delay before connecting to Odoo, so idle connections no longer expire during the six-second hold.
+
 ## [0.9.0] - 2026-10-10
 
 ### Added

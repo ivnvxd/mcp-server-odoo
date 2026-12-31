@@ -9,7 +9,7 @@ reproduce locally:
   cached keepalive socket looks alive at the userspace level, but reads block
   forever (without a socket timeout) or until the OS RTO retransmit gives up.
 
-- ``set_response_delay(seconds)`` — hold each chunk of upstream traffic for N
+- ``set_response_delay(seconds)`` — hold the first upstream chunk for N
   seconds before forwarding. Models a slow Odoo backend; useful for verifying
   that legitimate slow operations succeed within the configured timeout.
 
@@ -34,13 +34,8 @@ class _Tunnel:
     client_sock: socket.socket
     upstream_sock: socket.socket
     drop_event: threading.Event = field(default_factory=threading.Event)
-    # Delays apply ONCE per tunnel, before the first chunk in each direction
-    # is forwarded — this matches the "Odoo sees the request 6s after it was
-    # sent" / "client sees the response 6s after Odoo sent it" pattern from
-    # issue #68 (a per-chunk delay would multiply with HTTP send() chunking).
-    request_delay: float = 0.0
+    # Delay only the first response chunk so HTTP chunking cannot multiply it.
     response_delay: float = 0.0
-    _request_delayed: bool = False
     _response_delayed: bool = False
 
 
@@ -148,23 +143,47 @@ class FlakyProxy:
                 continue
             except OSError:
                 break
+            threading.Thread(
+                target=self._open_tunnel,
+                args=(client_sock, self._next_request_delay, self._next_response_delay),
+                daemon=True,
+            ).start()
+
+    def _open_tunnel(
+        self, client: socket.socket, request_delay: float, response_delay: float
+    ) -> None:
+        # Wait for the first request byte before starting the delay. Opening the
+        # upstream socket first lets its idle timeout expire during the 6s hold.
+        with client:
+            if request_delay > 0:
+                client.settimeout(0.1)
+                while not self._stop.is_set():
+                    try:
+                        if not client.recv(1, socket.MSG_PEEK):
+                            return
+                        break
+                    except socket.timeout:
+                        continue
+                    except OSError:
+                        return
+                if self._stop.wait(request_delay):
+                    return
             try:
-                upstream_sock = socket.create_connection(self._upstream, timeout=5.0)
+                upstream = socket.create_connection(self._upstream, timeout=5.0)
             except OSError:
+                return
+            with upstream:
+                tunnel = _Tunnel(client, upstream, response_delay=response_delay)
+                with self._lock:
+                    if self._stop.is_set():
+                        return
+                    self._tunnels.append(tunnel)
                 try:
-                    client_sock.close()
-                except OSError:
-                    pass
-                continue
-            tunnel = _Tunnel(
-                client_sock=client_sock,
-                upstream_sock=upstream_sock,
-                request_delay=self._next_request_delay,
-                response_delay=self._next_response_delay,
-            )
-            with self._lock:
-                self._tunnels.append(tunnel)
-            threading.Thread(target=self._tunnel_loop, args=(tunnel,), daemon=True).start()
+                    self._tunnel_loop(tunnel)
+                finally:
+                    with self._lock:
+                        if tunnel in self._tunnels:
+                            self._tunnels.remove(tunnel)
 
     def _tunnel_loop(self, tunnel: _Tunnel) -> None:
         c2u = threading.Thread(target=self._forward_client_to_upstream, args=(tunnel,), daemon=True)
@@ -173,14 +192,6 @@ class FlakyProxy:
         u2c.start()
         c2u.join()
         u2c.join()
-        for s in (tunnel.client_sock, tunnel.upstream_sock):
-            try:
-                s.close()
-            except OSError:
-                pass
-        with self._lock:
-            if tunnel in self._tunnels:
-                self._tunnels.remove(tunnel)
 
     def _forward_client_to_upstream(self, tunnel: _Tunnel) -> None:
         """Drain client→upstream. After drop, keep draining but discard, so the
@@ -199,20 +210,13 @@ class FlakyProxy:
                 return
             if tunnel.drop_event.is_set():
                 continue  # discard — upstream is gone but client still writing
-            if tunnel.request_delay > 0 and not tunnel._request_delayed:
-                tunnel._request_delayed = True
-                deadline = time.monotonic() + tunnel.request_delay
-                while time.monotonic() < deadline:
-                    if self._stop.is_set() or tunnel.drop_event.is_set():
-                        return
-                    time.sleep(max(0.0, min(0.05, deadline - time.monotonic())))
             try:
                 upstream.sendall(data)
             except OSError:
                 return
 
     def _forward_upstream_to_client(self, tunnel: _Tunnel) -> None:
-        """Drain upstream→client, optionally delaying each chunk. Stops on drop."""
+        """Drain upstream→client, optionally delaying the first chunk. Stops on drop."""
         client = tunnel.client_sock
         upstream = tunnel.upstream_sock
         upstream.settimeout(0.1)
