@@ -51,7 +51,7 @@ dev = [
     "pytest>=8.3.5",
     "pytest-asyncio>=1.0.0",
     "pytest-cov>=6.1.1",
-    "ty>=0.0.18",
+    "ty>=1.5.0",
     "ruff>=0.15.2",
     "requests>=2.32.3",
 ]
@@ -100,9 +100,9 @@ exclude = ["venv/", ".venv/", "build/", "dist/"]
 possibly-unresolved-reference = "warn"
 invalid-argument-type = "ignore"
 invalid-parameter-default = "error"
-invalid-return-type = "warn"
+invalid-explicit-return = "warn"
 invalid-assignment = "warn"
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
 
 [tool.ruff]
 line-length = 100

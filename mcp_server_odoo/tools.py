@@ -29,7 +29,13 @@ from typing import (
 )
 
 from mcp.server.mcpserver import Context, MCPServer
-from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
+from mcp.types import (
+    CallToolResult,
+    ImageContent,
+    InputRequiredResult,
+    TextContent,
+    ToolAnnotations,
+)
 from pydantic import BeforeValidator, WithJsonSchema
 
 from .access_control import (
@@ -770,7 +776,7 @@ class OdooToolHandler:
                     )
             return await call_tool(name, arguments, context)
 
-        app.call_tool = checked_call_tool  # ty: ignore[invalid-assignment]
+        app.call_tool = checked_call_tool
 
     def _format_datetime(self, value: str) -> str:
         """Format datetime values to ISO 8601 with timezone."""
@@ -3911,7 +3917,11 @@ class OdooToolHandler:
 
                 # Text, an image, or a field without metadata: read the content
                 contents = await self.app.read_resource(uri)
-                item = list(contents)[0]
+                if isinstance(contents, InputRequiredResult):
+                    raise ValidationError("Reading the attachment requires additional input")
+                item = next(iter(contents), None)
+                if item is None:
+                    raise ValidationError("Attachment resource returned no content")
                 content, mimetype = item.content, item.mime_type or mimetype
                 result["mimetype"] = mimetype
                 if isinstance(content, str):

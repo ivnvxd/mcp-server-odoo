@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, TypedDict
 
 from .config import OdooConfig
 from .error_handling import ValidationError
@@ -58,6 +58,17 @@ def access_denied_message(error: Exception) -> str:
     ):
         return message
     return f"Access denied: {message}"
+
+
+class _ModelInfo(TypedDict):
+    model: str
+    name: str
+
+
+class EnabledModel(_ModelInfo, total=False):
+    """Only newer MCP modules include operation flags in the model listing."""
+
+    operations: Dict[str, bool]
 
 
 @dataclass
@@ -352,7 +363,7 @@ class AccessController:
             self._cache.clear()
         logger.info("Cleared access control cache")
 
-    def get_enabled_models(self) -> List[Dict[str, str]]:
+    def get_enabled_models(self) -> List[EnabledModel]:
         """Get list of all MCP-enabled models.
 
         Returns:

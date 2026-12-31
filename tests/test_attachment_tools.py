@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from mcp.server.mcpserver import MCPServer
+from mcp.types import InputRequiredResult
 
 from mcp_server_odoo.access_control import AccessControlError, AccessController
 from mcp_server_odoo.config import OdooConfig
@@ -271,6 +272,21 @@ class TestReadAttachment:
         assert result.structured_content["download_url"].endswith("/web/content/9?download=true")
         assert "hello" in result.content[0].text
         handler.app.read_resource.assert_awaited_once_with("odoo://attachment/9")
+
+    @pytest.mark.parametrize(
+        ("response", "message"),
+        [
+            (InputRequiredResult(request_state="pending"), "requires additional input"),
+            ([], "returned no content"),
+        ],
+    )
+    async def test_missing_resource_content(self, handler, connection, response, message):
+        meta = {"name": "a.txt", "mimetype": "text/plain", "file_size": 5, "type": "binary"}
+        self._serve(handler, connection, meta)
+        handler.app.read_resource.return_value = response
+
+        with pytest.raises(ValidationError, match=message):
+            await handler._handle_read_attachment_tool(None, 9)
 
     @pytest.mark.parametrize(
         ("mimetype", "charset"),
