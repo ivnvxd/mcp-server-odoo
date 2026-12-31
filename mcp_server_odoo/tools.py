@@ -29,7 +29,13 @@ from typing import (
 )
 
 from mcp.server.mcpserver import Context, MCPServer
-from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
+from mcp.types import (
+    CallToolResult,
+    ImageContent,
+    InputRequiredResult,
+    TextContent,
+    ToolAnnotations,
+)
 from pydantic import BeforeValidator, WithJsonSchema
 
 from .access_control import (
@@ -53,7 +59,7 @@ from .error_handling import (
 )
 from .error_sanitizer import ErrorSanitizer
 from .field_security import is_sensitive_field_name, strip_sensitive_fields, withheld_note
-from .file_types import inline_image_type, is_inline_image_type, is_text_mimetype
+from .file_types import inline_image_type, is_inline_image_type, is_text_mimetype, text_charset
 from .formatters import MAX_RELATED_ITEMS
 from .json_values import scrub_json_fields
 from .logging_config import get_logger, perf_logger
@@ -770,7 +776,7 @@ class OdooToolHandler:
                     )
             return await call_tool(name, arguments, context)
 
-        app.call_tool = checked_call_tool  # ty: ignore[invalid-assignment]
+        app.call_tool = checked_call_tool
 
     def _format_datetime(self, value: str) -> str:
         """Format datetime values to ISO 8601 with timezone."""
@@ -3911,7 +3917,11 @@ class OdooToolHandler:
 
                 # Text, an image, or a field without metadata: read the content
                 contents = await self.app.read_resource(uri)
-                item = list(contents)[0]
+                if isinstance(contents, InputRequiredResult):
+                    raise ValidationError("Reading the attachment requires additional input")
+                item = next(iter(contents), None)
+                if item is None:
+                    raise ValidationError("Attachment resource returned no content")
                 content, mimetype = item.content, item.mime_type or mimetype
                 result["mimetype"] = mimetype
                 if isinstance(content, str):
@@ -3928,6 +3938,11 @@ class OdooToolHandler:
                     )
                 if image_type:
                     why = _IMAGE_TOO_LARGE
+                elif is_text_mimetype(mimetype):
+                    why = (
+                        f"The file could not be decoded as {text_charset(mimetype)}. "
+                        "Use download_url to get the original bytes."
+                    )
                 elif is_inline_image_type(mimetype):
                     why = (
                         f"The file is declared {mimetype}, but its content is not a PNG, JPEG, "

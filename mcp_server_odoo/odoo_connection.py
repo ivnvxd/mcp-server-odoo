@@ -410,6 +410,16 @@ class OdooConnection:
         """The RPC protocol in use: ``json2`` or ``xmlrpc``."""
         return "json2" if self._json2 is not None else "xmlrpc"
 
+    def _xmlrpc_version(self) -> Dict[str, Any]:
+        """Read the version during both initial connection and subsequent checks."""
+        with self._common_proxy_lock:
+            if self._common_proxy is None:
+                raise OdooConnectionError("XML-RPC common proxy is not initialized")
+            version = self._common_proxy.version()
+        if not isinstance(version, dict):
+            raise OdooConnectionError("Invalid XML-RPC version response")
+        return version
+
     def _test_connection(self) -> None:
         """Test connection by calling server_version.
 
@@ -423,9 +433,7 @@ class OdooConnection:
             logger.debug(f"Server version: {self._server_version}")
             return
         try:
-            # Try to get server version via common endpoint
-            with self._common_proxy_lock:
-                version = self._common_proxy.version()
+            version = self._xmlrpc_version()
             self._server_version = version.get("server_version", "") if version else None
             logger.debug(f"Server version: {version}")
         except Exception as e:
@@ -492,8 +500,7 @@ class OdooConnection:
             # Try to get server version as health check
             if self._json2 is not None:
                 return True, f"Connected to Odoo {self._json2.version().get('version', 'unknown')}"
-            with self._common_proxy_lock:
-                version = self._common_proxy.version()
+            version = self._xmlrpc_version()
             return True, f"Connected to Odoo {version.get('server_version', 'unknown')}"
         except socket.timeout:
             return False, f"Health check timeout after {self.timeout} seconds"
@@ -615,7 +622,7 @@ class OdooConnection:
                 databases = self.db_proxy.list()
             logger.info(f"Found {len(databases)} databases")
             logger.debug(f"Database names: {databases}")
-            return databases  # ty: ignore[invalid-return-type]  # XML-RPC proxy is untyped
+            return databases  # ty: ignore[invalid-explicit-return]  # XML-RPC proxy is untyped
         except xmlrpc.client.Fault as e:
             if self.config.is_yolo_enabled and "Access Denied" in str(e):
                 # Common error when database listing is restricted
@@ -1663,8 +1670,7 @@ class OdooConnection:
             return {"server_version": self._server_version}
 
         try:
-            with self._common_proxy_lock:
-                return self.common_proxy.version()  # ty: ignore[invalid-return-type]  # XML-RPC proxy is untyped
+            return self._xmlrpc_version()
         except Exception as e:
             logger.error(f"Failed to get server version: {e}")
             return None

@@ -77,6 +77,17 @@ def guess_mimetype(raw: bytes) -> str:
     return "application/octet-stream"
 
 
+def text_charset(mimetype: str) -> str:
+    """Return the encoding used to decode a text resource."""
+    for param in mimetype.split(";")[1:]:
+        key, _, value = param.partition("=")
+        if key.strip().lower() == "charset":
+            charset = value.strip().strip("'\"").strip()
+            if charset:
+                return charset
+    return "UTF-8"
+
+
 def is_text_mimetype(mimetype: str) -> bool:
     """Whether ``mimetype`` denotes textual (inline-able) content."""
     base = (mimetype or "").split(";", 1)[0].strip().lower()

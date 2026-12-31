@@ -328,6 +328,29 @@ class TestOdooConnectionHealth:
 
         conn.disconnect()
 
+    def test_xmlrpc_version_before_and_after_connect(self, test_config):
+        conn = OdooConnection(test_config)
+        conn._common_proxy = MagicMock()
+        version = {"server_version": "18.0"}
+        conn._common_proxy.version.return_value = version
+
+        conn._test_connection()
+        assert conn.server_version == "18.0"
+        conn._connected = True
+        assert conn.check_health() == (True, "Connected to Odoo 18.0")
+        assert conn.get_server_version() == version
+
+    def test_malformed_xmlrpc_version(self, test_config):
+        conn = OdooConnection(test_config)
+        conn._common_proxy = MagicMock()
+        conn._common_proxy.version.return_value = "18.0"
+
+        with pytest.raises(OdooConnectionError, match="Invalid XML-RPC version response"):
+            conn._test_connection()
+        conn._connected = True
+        assert not conn.check_health()[0]
+        assert conn.get_server_version() is None
+
     def test_check_health_timeout(self, test_config):
         """Test health check returns failure tuple on socket timeout."""
         conn = OdooConnection(test_config)

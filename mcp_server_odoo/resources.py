@@ -47,7 +47,7 @@ from .error_handling import (
 )
 from .error_sanitizer import ErrorSanitizer
 from .field_security import is_sensitive_field_name, strip_sensitive_fields, withheld_note
-from .file_types import guess_mimetype, is_text_mimetype
+from .file_types import guess_mimetype, is_text_mimetype, text_charset
 from .formatters import DatasetFormatter, RecordFormatter
 from .json_values import scrub_json_fields
 from .logging_config import get_logger, perf_logger
@@ -343,7 +343,7 @@ class OdooResourceHandler:
             return await class_read_resource(app, uri, context)
 
         # An instance attribute shadows the method for this app only
-        app.read_resource = read_resource  # ty: ignore[invalid-assignment]
+        app.read_resource = read_resource
         app._odoo_binary_override_owner = self
 
     @staticmethod
@@ -404,14 +404,8 @@ class OdooResourceHandler:
         bytes beats lossy replacement.
         """
         if is_text_mimetype(mimetype):
-            charset = "utf-8"
-            for param in mimetype.split(";")[1:]:
-                key, _, value = param.partition("=")
-                if key.strip().lower() == "charset" and value.strip():
-                    charset = value.strip().strip("'\"")
-                    break
             try:
-                return raw.decode(charset), mimetype
+                return raw.decode(text_charset(mimetype)), mimetype
             except (LookupError, UnicodeDecodeError):
                 return raw, mimetype
         return raw, mimetype
